@@ -1,0 +1,9 @@
+[Unit]
+Description=K400 Plus Switch FN Keys
+
+[Timer]
+OnBootSec=15
+Unit=k400-plus-fn.service
+
+[Install]
+WantedBy=multi-user.target

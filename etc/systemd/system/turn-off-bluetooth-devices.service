@@ -1,0 +1,12 @@
+[Unit]
+Description=Turn off bluetooth devices before shutdown/restart/halt
+After=bluetooth.service
+Before=shutdown.target reboot.target halt.target final.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStop=/usr/local/bin/turn-off-bluetooth-devices
+
+[Install]
+WantedBy=multi-user.target

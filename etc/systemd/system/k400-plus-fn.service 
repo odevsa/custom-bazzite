@@ -1,0 +1,10 @@
+[Unit]
+Description=K400 Plus Switch FN Keys
+After=suspend.target hibernate.target
+
+[Service]
+ExecStartPre=/bin/sleep 2
+ExecStart=/usr/local/bin/k400-plus-fn on
+
+[Install]
+WantedBy=multi-user.target suspend.target hibernate.target

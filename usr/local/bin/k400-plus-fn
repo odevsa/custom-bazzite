@@ -1,0 +1,146 @@
+#!/bin/bash
+
+# Logitech K400 Plus FN Key Toggle Script
+#
+# This script sends an HID report to the Logitech Unifying Receiver (or K400 Plus device)
+# to permanently switch the primary function of the F1-F12 keys.
+#
+# It features robust device auto-detection by traversing the /sys filesystem to
+# match the correct Vendor and Product IDs, regardless of specific kernel mapping.
+#
+# Usage:
+#    $ sudo ./k400_fn_toggle.sh on  (F-keys are primary, multimedia requires Fn)
+#    $ sudo ./k400_fn_toggle.sh off (Multimedia is primary, F-keys require Fn)
+
+# --- Configuration Constants ---
+
+# Device IDs (Logitech)
+LOGITECH_VID="046d"
+# Internal PID of the K400 Plus device report
+K400_PID_ORIGINAL="404d"
+# Common Product IDs (PIDs) for Logitech Unifying Receivers
+UNIFYING_PIDS=("c52b" "c539" "c52f")
+
+# HID Reports (Control Transfers)
+# Report: 0x10 (Vendor Report)
+# ON: F-keys primary (19) -> 0x10, 0x01, 0x09, 0x19, 0x00, 0x00, 0x00
+REPORT_FKEYS_ON='\x10\x01\x09\x19\x00\x00\x00'
+# OFF: Multimedia primary (18) -> 0x10, 0x01, 0x09, 0x18, 0x01, 0x00, 0x00
+REPORT_FKEYS_OFF='\x10\x01\x09\x18\x01\x00\x00'
+
+SETTING="$1"
+
+# --- Functions ---
+
+# Print usage instructions and exit.
+usage() {
+    echo "Logitech K400 Plus FN Key Configurator (SH Script)"
+    echo "Usage: $0 <on|off>"
+    echo "  'on': F1-F12 keys are the primary functions (multimedia keys require Fn)."
+    echo "  'off': Multimedia keys are the primary functions (F1-F12 require Fn)."
+    exit 1
+}
+
+# Finds the /dev/hidrawX path by checking for known Logitech VIDs and PIDs.
+# It traverses up to 5 parent directories in /sys to find the idVendor/idProduct files.
+find_device_path() {
+    COMMON_PIDS=("$K400_PID_ORIGINAL" "${UNIFYING_PIDS[@]}")
+
+    # Iterate over all /sys/class/hidraw/hidraw* entries
+    for HIDRAW_PATH in /sys/class/hidraw/hidraw*; do
+
+        DEVICE_LINK="$HIDRAW_PATH/device"
+
+        if [ -L "$DEVICE_LINK" ]; then
+
+            # Resolve the real path of the device
+            SEARCH_PATH=$(readlink -f "$DEVICE_LINK")
+
+            # Traverse upwards to find the directory containing idVendor/idProduct
+            MAX_DEPTH=5
+            CURRENT_PATH="$SEARCH_PATH"
+
+            for ((i=0; i<MAX_DEPTH; i++)); do
+                ID_VENDOR_FILE="$CURRENT_PATH/idVendor"
+                ID_PRODUCT_FILE="$CURRENT_PATH/idProduct"
+
+                if [ -f "$ID_VENDOR_FILE" ] && [ -f "$ID_PRODUCT_FILE" ]; then
+
+                    CURRENT_VID=$(cat "$ID_VENDOR_FILE" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+                    CURRENT_PID=$(cat "$ID_PRODUCT_FILE" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+
+                    # Check for Logitech VID
+                    if [ "$CURRENT_VID" == "$LOGITECH_VID" ]; then
+                        # Check for matching PID (K400 or Unifying Receiver)
+                        for PID_CHECK in "${COMMON_PIDS[@]}"; do
+                            if [ "$CURRENT_PID" == "$PID_CHECK" ]; then
+                                HIDRAW_NAME=$(basename "$HIDRAW_PATH")
+                                # Return the full device path
+                                echo "/dev/$HIDRAW_NAME"
+                                return 0
+                            fi
+                        done
+                    fi
+                fi
+
+                # Move up one directory level
+                CURRENT_PATH=$(dirname "$CURRENT_PATH")
+
+                if [ "$CURRENT_PATH" == "/sys" ] || [ "$CURRENT_PATH" == "." ]; then
+                    break
+                fi
+            done
+        fi
+    done
+
+    # Error message if the device is not found
+    echo "Error: Logitech K400 Plus Keyboard (VID: ${LOGITECH_VID}, PIDs: ${COMMON_PIDS[*]}) not found." >&2
+    echo "Verify that the keyboard is connected and that kernel modules are loaded." >&2
+    return 1
+}
+
+# --- Main Logic ---
+
+# 1. Argument validation
+if [ -z "$SETTING" ]; then
+    usage
+fi
+
+case "$SETTING" in
+    on)
+        PAYLOAD="$REPORT_FKEYS_ON"
+        ACTION_DESC="enabling (ON) F-keys as primary"
+        ;;
+    off)
+        PAYLOAD="$REPORT_FKEYS_OFF"
+        ACTION_DESC="disabling (OFF) F-keys (multimedia primary)"
+        ;;
+    *)
+        echo "Error: Argument must be 'on' or 'off'."
+        usage
+        ;;
+esac
+
+# 2. Locate the device path
+echo "Searching for Logitech K400 Plus device..."
+DEVICE_PATH=$(find_device_path)
+
+if [ $? -ne 0 ]; then
+    exit 1
+fi
+
+echo "Device found at: $DEVICE_PATH"
+
+# 3. Send the HID report
+echo "Attempting to $ACTION_DESC..."
+
+# Send the binary HID report using printf
+if printf "%b" "$PAYLOAD" > "$DEVICE_PATH"; then
+    echo "Success! Configuration sent to $DEVICE_PATH."
+else
+    echo "Error writing to device ($DEVICE_PATH)."
+    echo "Warning: You need root permissions to write to the hidraw device. Try running with 'sudo'."
+    exit 1
+fi
+
+exit 0

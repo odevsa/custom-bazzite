@@ -1,0 +1,44 @@
+#!/bin/bash
+
+# Disconnect All Bluetooth Devices Script
+#
+# This script identifies all currently paired Bluetooth devices using 'bluetoothctl'
+# and attempts to disconnect each one verbosely, reporting status to the console.
+#
+# Execution Note: This script typically requires root privileges (sudo) to run successfully.
+
+echo "Starting Bluetooth device disconnection script..."
+
+# Get MAC addresses of all paired devices.
+MAC_ADDRESSES=$(/usr/bin/bluetoothctl devices | awk '/^Device/ {print $2}')
+
+if [ -z "$MAC_ADDRESSES" ]; then
+    echo "No paired Bluetooth devices found for disconnection."
+    exit 0
+fi
+
+echo "Found paired devices:"
+echo "$MAC_ADDRESSES" | tr ' ' '\n'
+
+# Loop through each MAC address found and attempt to disconnect verbosely.
+SUCCESS_COUNT=0
+FAILURE_COUNT=0
+
+for MAC in $MAC_ADDRESSES; do
+    echo -n "Attempting to disconnect $MAC... "
+    
+    # Attempt to disconnect the device. Redirect stdout/stderr of bluetoothctl command only.
+    /usr/bin/bluetoothctl disconnect $MAC > /dev/null 2>&1
+    
+    # Check the exit status of the previous command
+    if [ $? -eq 0 ]; then
+        echo "SUCCESS."
+        SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
+    else
+        echo "FAILURE."
+        FAILURE_COUNT=$((FAILURE_COUNT + 1))
+    fi
+done
+
+# Exit successfully.
+exit 0
